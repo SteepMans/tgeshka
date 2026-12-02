@@ -16,15 +16,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace MTP {
 namespace {
 
+constexpr auto kDirectOpenTimeout = crl::time(4000);
+
+// Direct attempts started this far apart are not one run.
+constexpr auto kDirectRunGap = crl::time(10000);
+
 struct State {
 	QMutex mutex;
 	GatewaySettings settings;
 	QString clientId;
 	bool loaded = false;
+	bool routeCdn = false;
+	crl::time directRunStarted = 0;
+	crl::time directRunLast = 0;
 };
 
 std::atomic<int64> TrafficSent = 0;
 std::atomic<int64> TrafficReceived = 0;
+std::atomic<int> CdnConnections = 0;
 
 [[nodiscard]] State &GlobalState() {
 	static auto result = State();
@@ -48,12 +57,25 @@ std::atomic<int64> TrafficReceived = 0;
 			LOG(("Gateway Error: could not read TGGW_TOKEN_FILE."));
 		}
 	}
+	result.cdnUrl = qEnvironmentVariable("TGGW_CDN_URL").trimmed();
 	return result;
 }
 
 [[nodiscard]] rpl::event_stream<> &OpenedStream() {
 	static auto result = rpl::event_stream<>();
 	return result;
+}
+
+[[nodiscard]] rpl::event_stream<GatewayRouteEvent> &RouteStream() {
+	static auto result = rpl::event_stream<GatewayRouteEvent>();
+	return result;
+}
+
+[[nodiscard]] bool ValidCdnUrl(const QString &url) {
+	const auto parsed = QUrl(url);
+	return parsed.isValid()
+		&& (parsed.scheme() == u"https"_q)
+		&& !parsed.host().isEmpty();
 }
 
 } // namespace
@@ -152,6 +174,77 @@ void NotifyGatewayOpened() {
 	crl::on_main([] {
 		OpenedStream().fire({});
 	});
+}
+
+bool GatewayCdnAvailable() {
+	return ValidCdnUrl(CurrentGateway().cdnUrl);
+}
+
+bool GatewayRouteCdn() {
+	if (!GatewayCdnAvailable()) {
+		return false;
+	}
+	auto &state = GlobalState();
+	QMutexLocker lock(&state.mutex);
+	return state.routeCdn;
+}
+
+void SetGatewayRouteCdn(bool cdn) {
+	auto &state = GlobalState();
+	QMutexLocker lock(&state.mutex);
+	state.routeCdn = cdn;
+	state.directRunStarted = 0;
+}
+
+void NotifyGatewayRoute(GatewayRouteEvent event) {
+	{
+		auto &state = GlobalState();
+		QMutexLocker lock(&state.mutex);
+		switch (event) {
+		case GatewayRouteEvent::DirectOpened:
+			state.routeCdn = false;
+			state.directRunStarted = 0;
+			break;
+		case GatewayRouteEvent::DirectFailed:
+			state.routeCdn = true;
+			state.directRunStarted = 0;
+			break;
+		case GatewayRouteEvent::CdnFailed:
+			state.routeCdn = false;
+			break;
+		case GatewayRouteEvent::CdnOpened:
+			break;
+		}
+	}
+	crl::on_main([=] {
+		RouteStream().fire_copy(event);
+	});
+}
+
+crl::time GatewayDirectAttemptTimeout() {
+	auto &state = GlobalState();
+	QMutexLocker lock(&state.mutex);
+	const auto now = crl::now();
+	if (!state.directRunStarted
+		|| (now - state.directRunLast > kDirectRunGap)) {
+		state.directRunStarted = now;
+	}
+	state.directRunLast = now;
+	return std::max(
+		kDirectOpenTimeout - (now - state.directRunStarted),
+		crl::time(0));
+}
+
+rpl::producer<GatewayRouteEvent> GatewayRouteEvents() {
+	return RouteStream().events();
+}
+
+int GatewayCdnConnections() {
+	return CdnConnections.load();
+}
+
+void CountGatewayCdnConnection(int delta) {
+	CdnConnections += delta;
 }
 
 } // namespace MTP

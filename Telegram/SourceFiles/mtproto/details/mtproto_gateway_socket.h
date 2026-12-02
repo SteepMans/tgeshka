@@ -9,15 +9,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "mtproto/details/mtproto_abstract_socket.h"
 #include "mtproto/mtproto_proxy_data.h"
+#include "base/timer.h"
 
 #include <QtCore/QByteArray>
 #include <QtNetwork/QSslSocket>
+
+namespace Tgeshka::H2 {
+class Session;
+class QtHttp;
+class QtScheduler;
+} // namespace Tgeshka::H2
 
 namespace MTP::details {
 
 // One WebSocket (RFC 6455, client side) over TLS to the gateway,
 // carrying the same bytes TcpSocket would send to a DC. Minimal framing
 // without QtWebSockets: binary messages, masking, ping / pong, close.
+//
+// With the spare path in the build the same bytes may go through the CDN
+// instead (tgeshka/tgeshka_h2_session.h): when the route says so, or when
+// the WebSocket does not open in time or fails before it opens.
 class GatewaySocket final : public AbstractSocket {
 public:
 	GatewaySocket(
@@ -45,6 +56,8 @@ private:
 		Closing,
 		Disconnected,
 		Error,
+		CdnConnecting,
+		CdnConnected,
 	};
 
 	void socketEncrypted();
@@ -66,14 +79,30 @@ private:
 	void finishDisconnected();
 	void finishError(int code, const QString &reason);
 
+	bool fallBack(const QString &why);
+	void startCdn(const QString &why);
+	void cdnOpened(double seconds);
+	void cdnFinished(
+		bool error,
+		int code,
+		const QString &reason,
+		bool beforeOpen);
+
 	const ProxyData _gateway;
 	QSslSocket _socket;
+	base::Timer _fallbackTimer;
 	QString _target;
 	QByteArray _key;
 	QByteArray _raw;
 	QByteArray _incoming;
 	int _incomingOffset = 0;
 	State _state = State::NotConnected;
+
+	std::unique_ptr<Tgeshka::H2::QtScheduler> _cdnScheduler;
+	std::unique_ptr<Tgeshka::H2::QtHttp> _cdnHttp;
+	std::unique_ptr<Tgeshka::H2::Session> _cdn;
+	bool _cdnCounted = false;
+	bool _readyReadQueued = false;
 
 };
 

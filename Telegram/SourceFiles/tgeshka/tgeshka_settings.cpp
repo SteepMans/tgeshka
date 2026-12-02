@@ -10,6 +10,7 @@ based on Telegram Desktop (GPLv3).
 #include "tgeshka/tgeshka_integration.h"
 #include "tgeshka/tgeshka_lang.h"
 #include "tgeshka/tgeshka_members.h"
+#include "tgeshka/tgeshka_transport_bridge.h"
 #include "tgeshka/tgeshka_update_ui.h"
 #include "tgeshka/tgeshka_whats_new.h"
 #include "base/timer.h"
@@ -147,6 +148,14 @@ void FillGatewayState(not_null<Ui::VerticalLayout*> container) {
 		GatewayStatusText());
 	AddStateRow(
 		container,
+		TrValue(u"Route"_q, u"Путь"_q),
+		GatewayRouteCdnValue() | rpl::map([](bool cdn) {
+			return cdn
+				? Tr(u"through the CDN"_q, u"через CDN"_q)
+				: Tr(u"direct"_q, u"напрямую"_q);
+		}));
+	AddStateRow(
+		container,
 		TrValue(u"Gateway response time"_q, u"Время ответа шлюза"_q),
 		state->latency.value());
 	AddStateRow(
@@ -178,6 +187,7 @@ void FillGatewayState(not_null<Ui::VerticalLayout*> container) {
 		st::settingsButton,
 		{ &st::menuIconRestore }
 	)->addClickHandler([] {
+		ResetGatewayRoute();
 		Core::RestartGatewayConnections();
 	});
 }

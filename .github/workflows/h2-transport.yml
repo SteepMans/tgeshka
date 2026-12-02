@@ -1,0 +1,69 @@
+name: HTTP transport
+
+# The spare path through the CDN (tgeshka_h2_*, docs/gateway.md): unit tests of the session against
+# a simulated gateway in plain C++, then the Qt layer with the e2e harness, seconds on Linux. The e2e
+# run against the real gateway needs the TGESHKA_CDN_URL and TGESHKA_TEST_TOKEN secrets, without them
+# the harness is only built.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - Telegram/SourceFiles/tgeshka/tgeshka_h2_*
+      - Telegram/SourceFiles/tgeshka/tests/tgeshka_h2_*
+      - .github/workflows/h2-transport.yml
+  pull_request:
+    paths:
+      - Telegram/SourceFiles/tgeshka/tgeshka_h2_*
+      - Telegram/SourceFiles/tgeshka/tests/tgeshka_h2_*
+      - .github/workflows/h2-transport.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: h2-transport-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            Telegram/SourceFiles/tgeshka
+
+      - name: Unit tests
+        run: |
+          S=Telegram/SourceFiles
+          g++ -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -Werror -I $S \
+            $S/tgeshka/tgeshka_h2_wire.cpp $S/tgeshka/tgeshka_h2_session.cpp \
+            $S/tgeshka/tests/tgeshka_h2_tests.cpp -o h2_tests
+          ./h2_tests
+
+      - name: Qt layer and e2e harness
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qt6-base-dev
+          S=Telegram/SourceFiles
+          g++ -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -Werror -fPIC -I $S \
+            $(pkg-config --cflags Qt6Core Qt6Network) \
+            $S/tgeshka/tgeshka_h2_wire.cpp $S/tgeshka/tgeshka_h2_session.cpp \
+            $S/tgeshka/tgeshka_h2_qt.cpp $S/tgeshka/tests/tgeshka_h2_e2e.cpp \
+            $(pkg-config --libs Qt6Core Qt6Network) -o h2e2e
+          ./h2e2e | grep -q usage
+
+      - name: e2e through the CDN
+        env:
+          TGESHKA_CDN_URL: ${{ secrets.TGESHKA_CDN_URL }}
+          TGESHKA_TEST_TOKEN: ${{ secrets.TGESHKA_TEST_TOKEN }}
+        run: |
+          if [ -z "$TGESHKA_CDN_URL" ] || [ -z "$TGESHKA_TEST_TOKEN" ]; then
+            echo 'No TGESHKA_CDN_URL / TGESHKA_TEST_TOKEN secrets: e2e skipped.'
+            exit 0
+          fi
+          # Two minutes with a rotation every 30 s; the address and the key are never printed.
+          ./h2e2e -client desktop/ci -hold 120 -every 2 -rotate 30

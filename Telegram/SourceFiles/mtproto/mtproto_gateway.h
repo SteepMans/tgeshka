@@ -27,10 +27,12 @@ namespace MTP {
 inline constexpr auto kGatewayNoToken = -1;
 inline constexpr auto kGatewayRejected = -2; // HTTP answer instead of 101.
 inline constexpr auto kGatewayTlsError = -3;
+inline constexpr auto kGatewayCdnError = -4; // The spare path failed.
 
 struct GatewaySettings {
 	QString url; // wss://host[:port]/path, no default in the transport.
 	QString token;
+	QString cdnUrl; // https://host[/path] of the spare path, may be empty.
 
 	[[nodiscard]] bool valid() const;
 	friend inline bool operator==(
@@ -76,5 +78,34 @@ void SetGatewayClientId(const QString &id);
 // Any thread.
 void NotifyGatewayError(int code, const QString &reason);
 void NotifyGatewayOpened();
+
+// The spare path through the CDN (HTTP transport, docs/gateway.md).
+// A WebSocket that does not open in 4 s or fails before it opens hands
+// its connection to the CDN. The route of new connections is kept here:
+// while it is the CDN, they go there at once. The 4 s count across
+// the attempts in a row: MTP sessions drop a socket after 1, 2, 4 s.
+enum class GatewayRouteEvent {
+	DirectOpened,
+	DirectFailed,
+	CdnOpened,
+	CdnFailed, // Before it opened.
+};
+
+// Any thread.
+[[nodiscard]] bool GatewayCdnAvailable();
+[[nodiscard]] bool GatewayRouteCdn();
+void SetGatewayRouteCdn(bool cdn);
+void NotifyGatewayRoute(GatewayRouteEvent event);
+
+// When a direct WebSocket starts: how long it may take to open before its
+// connection goes to the CDN, 0 when it should go there right away.
+[[nodiscard]] crl::time GatewayDirectAttemptTimeout();
+
+// Main thread.
+[[nodiscard]] rpl::producer<GatewayRouteEvent> GatewayRouteEvents();
+
+// Connections open through the CDN now, any thread.
+[[nodiscard]] int GatewayCdnConnections();
+void CountGatewayCdnConnection(int delta);
 
 } // namespace MTP

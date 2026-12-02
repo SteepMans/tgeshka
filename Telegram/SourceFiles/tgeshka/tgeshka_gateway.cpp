@@ -137,6 +137,10 @@ QString DefaultGatewayUrl() {
 	return QString::fromLatin1(TGESHKA_DEFAULT_GATEWAY_URL);
 }
 
+QString DefaultCdnUrl() {
+	return QString::fromLatin1(TGESHKA_DEFAULT_CDN_URL);
+}
+
 const GatewayConfig &CurrentGatewayConfig() {
 	auto &data = Data();
 	if (!data.config) {
@@ -204,6 +208,11 @@ QString GatewayErrorText(int code, const QString &reason) {
 		return Tr(
 			u"The gateway TLS certificate is not trusted"_q,
 			u"Сертификат TLS шлюза не прошёл проверку"_q);
+	case MTP::kGatewayCdnError:
+		return Tr(
+			u"The spare path through the CDN failed (%1)"_q,
+			u"Запасной путь через CDN не сработал (%1)"_q
+		).arg(reason);
 	case 1011:
 		return Tr(
 			u"Internal gateway error, reconnecting"_q,
