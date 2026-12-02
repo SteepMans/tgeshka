@@ -18,6 +18,9 @@
   TGESHKA_GATEWAY_URL environment variable or %USERPROFILE%\.config\tg-fork\gateway.txt
   (one line, wss://...) and goes to CMake as TGESHKA_GATEWAY_URL. Without it the application
   asks for the gateway address or a tgeshka://gateway link on the first launch.
+  The spare path to that gateway through the CDN comes the same way from -CdnUrl, TGESHKA_CDN_URL
+  or %USERPROFILE%\.config\tg-fork\cdn.txt (one line, https://...) and goes to CMake as
+  TGESHKA_CDN_URL. Without it the build has no spare path.
 
   -Version (or the -Release tag without "v") is the TGeshka version, 1.2.3 or 1.2.3-beta.1: it goes
   to CMake as TGESHKA_VERSION (over the default in tgeshka_brand.h), into the zip as
@@ -55,6 +58,8 @@ param(
     [string]$ApiFile = (Join-Path $env:USERPROFILE '.config\tg-fork\api.txt'),
     [string]$GatewayUrl = $env:TGESHKA_GATEWAY_URL,
     [string]$GatewayFile = (Join-Path $env:USERPROFILE '.config\tg-fork\gateway.txt'),
+    [string]$CdnUrl = $env:TGESHKA_CDN_URL,
+    [string]$CdnFile = (Join-Path $env:USERPROFILE '.config\tg-fork\cdn.txt'),
     [string]$SharedLock = $env:TGESHKA_BUILD_LOCK,
     [int]$LockWaitMinutes = 240,
     [int]$MinFreeGB = 20,
@@ -212,6 +217,14 @@ try {
     if ($GatewayUrl -and $GatewayUrl -notmatch '^wss://[^"\\\s]+$') { Fail 'gateway address must be wss://...' }
     Write-Host ('Default gateway address: ' + $(if ($GatewayUrl) { 'set' } else { 'none, asked on the first launch' }))
     $apiContent += "set(TGESHKA_GATEWAY_URL `"$GatewayUrl`" CACHE STRING `"`" FORCE)`n"
+    # The spare path through the CDN: build-time only as well.
+    if (-not $CdnUrl -and $CdnFile -and (Test-Path $CdnFile)) {
+        $CdnUrl = Get-Content $CdnFile -TotalCount 1
+    }
+    $CdnUrl = "$CdnUrl".Trim()
+    if ($CdnUrl -and $CdnUrl -notmatch '^https://[^"\\\s]+$') { Fail 'CDN address must be https://...' }
+    Write-Host ('Spare path through the CDN: ' + $(if ($CdnUrl) { 'set' } else { 'none' }))
+    $apiContent += "set(TGESHKA_CDN_URL `"$CdnUrl`" CACHE STRING `"`" FORCE)`n"
     if (-not $Version -and $Release -match '^v(.+)$') { $Version = $Matches[1] }
     if ($Version -and $Version -notmatch '^\d{1,6}(\.\d{1,6}){1,3}(-[0-9A-Za-z.]{1,16})?$') { Fail "bad -Version $Version" }
     Write-Host ('TGeshka version: ' + $(if ($Version) { $Version } else { 'default from tgeshka_brand.h' }))

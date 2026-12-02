@@ -13,6 +13,12 @@ PRIVATE
     ${src_loc}/tgeshka/tgeshka_easter_egg.h
     ${src_loc}/tgeshka/tgeshka_gateway.cpp
     ${src_loc}/tgeshka/tgeshka_gateway.h
+    ${src_loc}/tgeshka/tgeshka_h2_qt.cpp
+    ${src_loc}/tgeshka/tgeshka_h2_qt.h
+    ${src_loc}/tgeshka/tgeshka_h2_session.cpp
+    ${src_loc}/tgeshka/tgeshka_h2_session.h
+    ${src_loc}/tgeshka/tgeshka_h2_wire.cpp
+    ${src_loc}/tgeshka/tgeshka_h2_wire.h
     ${src_loc}/tgeshka/tgeshka_integration.cpp
     ${src_loc}/tgeshka/tgeshka_integration.h
     ${src_loc}/tgeshka/tgeshka_lang.cpp
@@ -67,6 +73,19 @@ if (TGESHKA_GATEWAY_URL)
     set_property(SOURCE ${src_loc}/tgeshka/tgeshka_gateway.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS
         "TGESHKA_DEFAULT_GATEWAY_URL=\"${TGESHKA_GATEWAY_URL}\"")
+endif()
+
+# The spare path to the default gateway through the CDN (HTTP transport,
+# docs/gateway.md), passed the same way (-DTGESHKA_CDN_URL=https://host,
+# CI takes it from a secret). Empty: no spare path.
+set(TGESHKA_CDN_URL "" CACHE STRING "Spare path through the CDN, https://...")
+if (TGESHKA_CDN_URL)
+    if (NOT TGESHKA_CDN_URL MATCHES "^https://[^\"\\ ]+$")
+        message(FATAL_ERROR "TGESHKA_CDN_URL must be an https:// address.")
+    endif()
+    set_property(SOURCE ${src_loc}/tgeshka/tgeshka_gateway.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS
+        "TGESHKA_DEFAULT_CDN_URL=\"${TGESHKA_CDN_URL}\"")
 endif()
 
 # TGeshka version of a release build, from its tag (build.ps1 -Version, CI),

@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/details/mtproto_gateway_socket.h"
 
 #include "mtproto/mtproto_gateway.h"
+#include "tgeshka/tgeshka_h2_qt.h"
+#include "tgeshka/tgeshka_h2_session.h"
 #include "base/invoke_queued.h"
 #include "base/random.h"
 
@@ -46,13 +48,53 @@ constexpr auto kCloseTooBig = 1009;
 	return result;
 }
 
+// How a failed HTTP session of the spare path ends the connection.
+struct CdnEnd {
+	bool error = true;
+	int code = 0; // For GatewayErrors(), 0 for none.
+	QString reason;
+	bool cdnFailed = false; // Counts against the route when not opened.
+};
+
+[[nodiscard]] CdnEnd MapCdnFailure(
+		const Tgeshka::H2::Session::Failure &failure) {
+	using Kind = Tgeshka::H2::Session::Failure::Kind;
+	const auto text = QString::fromStdString(failure.text);
+	switch (failure.kind) {
+	case Kind::End: {
+		const auto code = failure.code.value_or(0);
+		if (code == kCloseNormal || code == kCloseGoingAway) {
+			return { .error = false };
+		}
+		return { .code = code ? code : kGatewayCdnError, .reason = text };
+	}
+	case Kind::Refused:
+		switch (failure.status) {
+		case 404: return { .code = kGatewayRejected, .reason = u"http 404"_q };
+		case 429: return { .code = 4429, .reason = text };
+		case 409:
+		case 410: return {}; // The session is gone, the next one opens.
+		}
+		return {
+			.code = kGatewayCdnError,
+			.reason = u"http %1"_q.arg(failure.status),
+			.cdnFailed = true,
+		};
+	case Kind::Network:
+	case Kind::Protocol:
+		break;
+	}
+	return { .code = kGatewayCdnError, .reason = text, .cdnFailed = true };
+}
+
 } // namespace
 
 GatewaySocket::GatewaySocket(
 	not_null<QThread*> thread,
 	const ProxyData &gateway)
 : AbstractSocket(thread)
-, _gateway(gateway) {
+, _gateway(gateway)
+, _fallbackTimer(thread, [=] { fallBack(u"no answer in 4 s"_q); }) {
 	Expects(gateway.type == ProxyData::Type::Gateway);
 
 	_socket.moveToThread(thread);
@@ -94,6 +136,12 @@ GatewaySocket::~GatewaySocket() {
 		_socket.flush();
 	}
 	_socket.abort();
+	if (_cdn) {
+		_cdn->close(true);
+	}
+	if (_cdnCounted) {
+		CountGatewayCdnConnection(-1);
+	}
 }
 
 void GatewaySocket::connectToHost(const QString &address, int port) {
@@ -116,6 +164,17 @@ void GatewaySocket::connectToHost(const QString &address, int port) {
 		NotifyGatewayError(kGatewayNoToken, u"no token"_q);
 		InvokeQueued(this, [=] { _error.fire({}); });
 		return;
+	} else if (GatewayRouteCdn()) {
+		startCdn(u"route"_q);
+		return;
+	} else if (GatewayCdnAvailable()) {
+		const auto timeout = GatewayDirectAttemptTimeout();
+		if (!timeout) {
+			NotifyGatewayRoute(GatewayRouteEvent::DirectFailed);
+			startCdn(u"no answer in 4 s"_q);
+			return;
+		}
+		_fallbackTimer.callOnce(timeout);
 	}
 	_state = State::Connecting;
 	_socket.setPeerVerifyName(_gateway.host);
@@ -144,7 +203,9 @@ void GatewaySocket::timedOut() {
 }
 
 bool GatewaySocket::isConnected() {
-	return (_state == State::Connected);
+	return (_state == State::Connected)
+		|| (_state == State::CdnConnecting)
+		|| (_state == State::CdnConnected);
 }
 
 bool GatewaySocket::hasBytesAvailable() {
@@ -173,7 +234,24 @@ int64 GatewaySocket::read(bytes::span buffer) {
 void GatewaySocket::write(bytes::const_span prefix, bytes::const_span buffer) {
 	Expects(!buffer.empty());
 
-	if (_state != State::Connected) {
+	if (_cdn) {
+		if (_state != State::CdnConnecting && _state != State::CdnConnected) {
+			DEBUG_LOG(("Socket %1 Error: CDN write while not connected."
+				).arg(_debugId));
+			return;
+		}
+		// The first write carries the 64 bytes of the connection start
+		// with a packet: the open request needs them together.
+		auto data = bytes::vector();
+		data.reserve(prefix.size() + buffer.size());
+		data.insert(data.end(), prefix.begin(), prefix.end());
+		data.insert(data.end(), buffer.begin(), buffer.end());
+		CountGatewayTraffic(int64(data.size()), 0);
+		_cdn->write(
+			reinterpret_cast<const std::uint8_t*>(data.data()),
+			data.size());
+		return;
+	} else if (_state != State::Connected) {
 		DEBUG_LOG(("Socket %1 Error: Gateway write while not connected."
 			).arg(_debugId));
 		return;
@@ -289,6 +367,8 @@ void GatewaySocket::socketReadyRead() {
 		}
 		DEBUG_LOG(("Socket %1 Info: Gateway WebSocket opened."
 			).arg(_debugId));
+		_fallbackTimer.cancel();
+		NotifyGatewayRoute(GatewayRouteEvent::DirectOpened);
 		NotifyGatewayOpened();
 		_connected.fire({});
 		if (!guard || _state != State::Connected) {
@@ -447,7 +527,9 @@ void GatewaySocket::sendFrame(
 }
 
 void GatewaySocket::socketDisconnected() {
-	if (_state == State::Connected || _state == State::Upgrading) {
+	if (_cdn) {
+		return;
+	} else if (_state == State::Connected || _state == State::Upgrading) {
 		DEBUG_LOG(("Socket %1 Info: Gateway TLS connection closed."
 			).arg(_debugId));
 	}
@@ -455,7 +537,7 @@ void GatewaySocket::socketDisconnected() {
 }
 
 void GatewaySocket::socketError(QAbstractSocket::SocketError error) {
-	if (_state == State::Error || _state == State::Disconnected) {
+	if (_cdn || _state == State::Error || _state == State::Disconnected) {
 		return;
 	}
 	if (_state == State::Closing
@@ -468,6 +550,9 @@ void GatewaySocket::socketError(QAbstractSocket::SocketError error) {
 }
 
 void GatewaySocket::socketSslErrors(const QList<QSslError> &errors) {
+	if (_cdn) {
+		return;
+	}
 	for (const auto &error : errors) {
 		LOG(("Gateway Error: TLS - %1").arg(error.errorString()));
 	}
@@ -478,6 +563,8 @@ void GatewaySocket::socketSslErrors(const QList<QSslError> &errors) {
 void GatewaySocket::finishDisconnected() {
 	if (_state == State::Disconnected || _state == State::Error) {
 		return;
+	} else if (fallBack(u"closed"_q)) {
+		return;
 	}
 	_state = State::Disconnected;
 	_disconnected.fire({});
@@ -487,11 +574,139 @@ void GatewaySocket::finishError(int code, const QString &reason) {
 	if (_state == State::Disconnected || _state == State::Error) {
 		return;
 	}
+	// The gateway itself refused (unknown key, connection limit):
+	// the CDN leads to the same gateway. Other answers do not.
+	const auto refused = (code == kGatewayRejected)
+		&& (reason == u"http 404"_q || reason == u"http 429"_q);
+	if (!refused && fallBack(reason.isEmpty() ? u"error"_q : reason)) {
+		return;
+	}
 	_state = State::Error;
 	if (code) {
 		NotifyGatewayError(code, reason);
 	}
 	_socket.abort();
+	_error.fire({});
+}
+
+bool GatewaySocket::fallBack(const QString &why) {
+	if ((_state != State::Connecting && _state != State::Upgrading)
+		|| !GatewayCdnAvailable()) {
+		return false;
+	}
+	_fallbackTimer.cancel();
+	QObject::disconnect(&_socket, nullptr, nullptr, nullptr);
+	_socket.abort();
+	_raw.clear();
+	NotifyGatewayRoute(GatewayRouteEvent::DirectFailed);
+	startCdn(why);
+	return true;
+}
+
+void GatewaySocket::startCdn(const QString &why) {
+	using namespace Tgeshka::H2;
+
+	LOG(("Gateway Info: connecting through the CDN (%1), dc address %2."
+		).arg(why
+		).arg(_target.isEmpty() ? u"-"_q : _target));
+	_state = State::CdnConnecting;
+	_cdnScheduler = std::make_unique<QtScheduler>();
+	_cdnHttp = std::make_unique<QtHttp>(
+		CurrentGateway().cdnUrl,
+		[=](const std::string &text) {
+			LOG(("Gateway Info: CDN, %1.").arg(QString::fromStdString(text)));
+		});
+	auto config = Session::Config();
+	config.token = _gateway.password.toStdString();
+	config.client = GatewayClientId().toStdString();
+	config.hint = _target.toStdString();
+	_cdn = std::make_unique<Session>(config, *_cdnHttp, *_cdnScheduler);
+
+	// The session calls back from its own handlers: everything that may
+	// destroy this socket runs later, from the event loop.
+	_cdn->onOpen = [=](double seconds) {
+		InvokeQueued(this, [=] { cdnOpened(seconds); });
+	};
+	_cdn->onData = [=](const std::uint8_t *data, std::size_t size) {
+		_incoming.append(reinterpret_cast<const char*>(data), int(size));
+		CountGatewayTraffic(0, int64(size));
+		if (_readyReadQueued) {
+			return;
+		}
+		_readyReadQueued = true;
+		InvokeQueued(this, [=] {
+			_readyReadQueued = false;
+			if (_state == State::CdnConnected && hasBytesAvailable()) {
+				_readyRead.fire({});
+			}
+		});
+	};
+	_cdn->onFailure = [=](const Session::Failure &failure) {
+		const auto end = MapCdnFailure(failure);
+		const auto text = QString::fromStdString(failure.describe());
+		InvokeQueued(this, [=] {
+			LOG(("Gateway Error: CDN transport failed, %1.").arg(text));
+			cdnFinished(end.error, end.code, end.reason, end.cdnFailed);
+		});
+	};
+	_cdn->onLog = [=](const std::string &text) {
+		DEBUG_LOG(("Socket %1 Info: CDN, %2."
+			).arg(_debugId
+			).arg(QString::fromStdString(text)));
+	};
+
+	// The bytes go to the session from now on, it opens with the first
+	// of them: the connection start and a packet.
+	InvokeQueued(this, [=] {
+		if (_state == State::CdnConnecting) {
+			_connected.fire({});
+		}
+	});
+}
+
+void GatewaySocket::cdnOpened(double seconds) {
+	if (_state != State::CdnConnecting) {
+		return;
+	}
+	LOG(("Gateway Info: opened through the CDN in %1 ms."
+		).arg(int(seconds * 1000.)));
+	_state = State::CdnConnected;
+	_cdnCounted = true;
+	CountGatewayCdnConnection(1);
+	NotifyGatewayRoute(GatewayRouteEvent::CdnOpened);
+	NotifyGatewayOpened();
+	if (hasBytesAvailable()) {
+		_readyRead.fire({});
+	}
+}
+
+void GatewaySocket::cdnFinished(
+		bool error,
+		int code,
+		const QString &reason,
+		bool cdnFailed) {
+	if (_state != State::CdnConnecting && _state != State::CdnConnected) {
+		return;
+	}
+	const auto opened = (_state == State::CdnConnected);
+	if (_cdnCounted) {
+		_cdnCounted = false;
+		CountGatewayCdnConnection(-1);
+	}
+	if (cdnFailed && !opened) {
+		// The CDN did not open either: the next connection tries
+		// the direct entry again.
+		NotifyGatewayRoute(GatewayRouteEvent::CdnFailed);
+	}
+	if (!error) {
+		_state = State::Disconnected;
+		_disconnected.fire({});
+		return;
+	}
+	_state = State::Error;
+	if (code) {
+		NotifyGatewayError(code, reason);
+	}
 	_error.fire({});
 }
 

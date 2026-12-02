@@ -31,6 +31,10 @@ struct GatewayConfig {
 // Set at build time (TGESHKA_GATEWAY_URL), may be empty.
 [[nodiscard]] QString DefaultGatewayUrl();
 
+// The spare path through the CDN, for the default gateway only. Set at
+// build time (TGESHKA_CDN_URL), may be empty: then there is none.
+[[nodiscard]] QString DefaultCdnUrl();
+
 // Stored in tdata/gateway, encrypted the same way as the application
 // settings file with proxy passwords (local salt + legacy local key).
 [[nodiscard]] const GatewayConfig &CurrentGatewayConfig();

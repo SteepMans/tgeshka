@@ -19,4 +19,11 @@ void StartTransport();
 // stores them in the transport and reconnects all sessions.
 void ApplyToTransport(const GatewayConfig &config);
 
+// The route of new connections: directly or through the CDN, the spare
+// path of the default gateway (docs/gateway.md). Kept between launches.
+[[nodiscard]] rpl::producer<bool> GatewayRouteCdnValue();
+
+// "Reconnect" in the settings: the direct entry goes first again.
+void ResetGatewayRoute();
+
 } // namespace Tgeshka

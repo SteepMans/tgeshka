@@ -45,4 +45,11 @@ to plain #define lines with string literals.
 #define TGESHKA_DEFAULT_GATEWAY_URL ""
 #endif
 
+// The spare path to the default gateway through the CDN (https://...).
+// Empty in the sources as well: a build passes it with
+// -DTGESHKA_CDN_URL=https://..., otherwise there is no spare path.
+#ifndef TGESHKA_DEFAULT_CDN_URL
+#define TGESHKA_DEFAULT_CDN_URL ""
+#endif
+
 #endif // TGESHKA_BRAND_H
