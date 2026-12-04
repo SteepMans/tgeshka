@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.1.6",
+    "date": "2026-12-04",
+    "items": [
+      "Обновлено до Telegram Desktop 7.5.0."
+    ]
+  },
+  {
     "version": "0.1.5",
     "date": "2026-11-27",
     "items": [
