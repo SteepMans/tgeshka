@@ -1002,17 +1002,14 @@ void MainWindow::updateTitle() {
 	}
 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
-<<<<<<< HEAD
-	if (!thread) {
-		setTitle((user.isEmpty() ? QString::fromLatin1(TGESHKA_APP_NAME) : user) + added + suffix);
-=======
 	if (!thread || settings.hideChatName) {
 		const auto peer = thread
 			? thread->owningHistory()->peer.get()
 			: nullptr;
-		const auto title = user.isEmpty() ? u"Telegram"_q : user;
+		const auto title = user.isEmpty()
+			? QString::fromLatin1(TGESHKA_APP_NAME)
+			: user;
 		applyTitle(title + added + suffix, peer);
->>>>>>> refs/upstream/v7.5.0
 		return;
 	}
 	const auto history = thread->owningHistory();

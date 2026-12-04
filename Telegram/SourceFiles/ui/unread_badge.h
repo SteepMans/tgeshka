@@ -109,15 +109,11 @@ private:
 	struct EmojiStatus;
 	struct BotVerifiedData;
 
-<<<<<<< HEAD
 	int drawStandardGetWidth(Painter &p, Descriptor &&descriptor);
-	int drawTextBadge(Painter &p, const Descriptor &descriptor);
-=======
 	int drawTextBadge(
 		Painter &p,
 		const Descriptor &descriptor,
 		TextBadgeType type);
->>>>>>> refs/upstream/v7.5.0
 	int drawVerifyCheck(Painter &p, const Descriptor &descriptor);
 	int drawPremiumEmojiStatus(Painter &p, const Descriptor &descriptor);
 	int drawPremiumStar(Painter &p, const Descriptor &descriptor);

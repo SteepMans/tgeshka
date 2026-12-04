@@ -284,8 +284,7 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 		? descriptor.verified
 		: descriptor.premium;
 	const auto tgeshka = tgeshkaIcon
-		&& !(descriptor.scam && (peer->isScam() || peer->isFake()))
-		&& !(descriptor.direct && peer->isMonoforum())
+		&& !ChooseTextBadge(descriptor)
 		&& Tgeshka::Members::IsMember(peer);
 	if (!tgeshka) {
 		return drawStandardGetWidth(p, std::move(descriptor));
