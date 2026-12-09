@@ -111,13 +111,7 @@ private:
 	struct EmojiStatus;
 	struct BotVerifiedData;
 
-<<<<<<< HEAD
-	int drawStandardGetWidth(Painter &p, Descriptor &&descriptor);
-	int drawTextBadge(Painter &p, const Descriptor &descriptor);
-	int drawVerifyCheck(Painter &p, const Descriptor &descriptor);
-	int drawPremiumEmojiStatus(Painter &p, const Descriptor &descriptor);
-	int drawPremiumStar(Painter &p, const Descriptor &descriptor);
-=======
+	int drawStandardGetWidth(QPainter &p, Descriptor &&descriptor);
 	int drawTextBadge(
 		QPainter &p,
 		const Descriptor &descriptor,
@@ -125,7 +119,6 @@ private:
 	int drawVerifyCheck(QPainter &p, const Descriptor &descriptor);
 	int drawPremiumEmojiStatus(QPainter &p, const Descriptor &descriptor);
 	int drawPremiumStar(QPainter &p, const Descriptor &descriptor);
->>>>>>> refs/upstream/v7.5.2
 
 	std::unique_ptr<EmojiStatus> _emojiStatus;
 	mutable std::unique_ptr<BotVerifiedData> _botVerifiedData;

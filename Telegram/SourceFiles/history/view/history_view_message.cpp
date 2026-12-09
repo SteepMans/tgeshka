@@ -1256,6 +1256,9 @@ int Message::fromNameMaxWidth() const {
 		+ (_fromNameStatus
 			? st::dialogsPremiumIcon.icon.width()
 			: 0)
+		+ (Tgeshka::Members::IsMember(from)
+			? st::dialogsPremiumIcon.icon.width()
+			: 0)
 		+ st::msgPadding.right();
 	const auto via = item->Get<HistoryMessageVia>();
 	if (via && !displayForwardedFrom()) {
@@ -1645,35 +1648,7 @@ QSize Message::performCountOptimalSize() {
 			// Count parts in maxWidth(), don't count them in minHeight().
 			// They will be added in resizeGetHeight() anyway.
 			if (displayFromName()) {
-<<<<<<< HEAD
-				const auto from = displayFrom();
-				validateFromNameText(from);
-				const auto &name = from
-					? _fromName
-					: item->displayHiddenSenderInfo()->nameText();
-				auto namew = st::msgPadding.left()
-					+ FromNameVerificationSkip(FromNameVerificationId(from))
-					+ name.maxWidth()
-					+ (_fromNameStatus
-						? st::dialogsPremiumIcon.icon.width()
-						: 0)
-					+ (Tgeshka::Members::IsMember(from)
-						? st::dialogsPremiumIcon.icon.width()
-						: 0)
-					+ st::msgPadding.right();
-				if (via && !displayForwardedFrom()) {
-					namew += st::msgServiceFont->spacew + via->maxWidth
-						+ (_fromNameStatus ? st::msgServiceFont->spacew : 0);
-				}
-				if (const auto guestChat = item->Get<HistoryMessageGuestChat>()) {
-					namew += st::msgServiceFont->spacew + guestChat->maxWidth;
-				}
-				if (Has<RightBadge>()) {
-					namew += st::msgPadding.right() + rightBadgeWidth();
-				}
-=======
 				const auto namew = fromNameMaxWidth();
->>>>>>> refs/upstream/v7.5.2
 				accumulate_max(maxWidth, namew);
 				accumulate_max(nonTextMax, namew);
 			} else if (via && !displayForwardedFrom()) {

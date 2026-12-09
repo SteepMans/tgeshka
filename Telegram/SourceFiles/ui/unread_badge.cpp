@@ -278,16 +278,14 @@ PeerBadge::PeerBadge() = default;
 
 PeerBadge::~PeerBadge() = default;
 
-<<<<<<< HEAD
-int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
+int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 	// TGeshka: the badge of TGeshka users goes after the other badges.
 	const auto peer = descriptor.peer;
 	const auto tgeshkaIcon = descriptor.verified
 		? descriptor.verified
 		: descriptor.premium;
 	const auto tgeshka = tgeshkaIcon
-		&& !(descriptor.scam && (peer->isScam() || peer->isFake()))
-		&& !(descriptor.direct && peer->isMonoforum())
+		&& !ChooseTextBadge(descriptor)
 		&& Tgeshka::Members::IsMember(peer);
 	if (!tgeshka) {
 		return drawStandardGetWidth(p, std::move(descriptor));
@@ -311,11 +309,8 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 }
 
 int PeerBadge::drawStandardGetWidth(
-		Painter &p,
+		QPainter &p,
 		Descriptor &&descriptor) {
-=======
-int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
->>>>>>> refs/upstream/v7.5.2
 	Expects(descriptor.customEmojiRepaint != nullptr);
 
 	const auto peer = descriptor.peer;
