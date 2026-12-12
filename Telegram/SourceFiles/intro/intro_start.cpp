@@ -11,13 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
-<<<<<<< HEAD
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
 #include "tgeshka/tgeshka_brand.h"
 #include "tgeshka/tgeshka_lang.h"
-=======
->>>>>>> refs/upstream/v7.5.3
 
 namespace Intro {
 namespace details {
