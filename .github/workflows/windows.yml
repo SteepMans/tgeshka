@@ -238,6 +238,15 @@ jobs:
             }
             Write-Host 'Pruned Rust stages will be rebuilt'
           }
+          # The prune also kept only the headers of the Rust libraries tdesktop_rust compiles.
+          # Their stages stayed finished, so a new tdesktop_rust (Telegram Desktop 7.5.3
+          # changed its Cargo.lock) failed on a missing Cargo.toml: fetch such libraries again.
+          foreach ($name in 'tlottie', 'wallet-engine', 'tinyasr', 'tinylid', 'tmath', 'tmarkdown') {
+            if ((Test-Path "$libs\cache_keys\$name") -and -not (Test-Path "$libs\$name\Cargo.toml")) {
+              Remove-Item -Force "$libs\cache_keys\$name"
+              Write-Host "Pruned $name sources will be fetched again"
+            }
+          }
 
       - name: Dependencies state before
         run: |
@@ -270,10 +279,13 @@ jobs:
         shell: bash
         run: |
           # Upstream win.yml rule plus tdesktop_rust/out: its src holds the generated
-          # wallet_engine.cpp the application build compiles.
+          # wallet_engine.cpp the application build compiles. The sources of the Rust
+          # libraries (without .git and target, about 15 MB) stay: a new tdesktop_rust
+          # compiles them while their own stages are still finished.
           LIBS="$(cygpath -u "$TBUILD")/Libraries/win64"
           [ -d "$LIBS" ] || exit 0
-          find "$LIBS" '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/tdesktop_rust/out/*' ')' -type f ')' -o -empty ')' -delete
+          find "$LIBS" '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/tdesktop_rust/out/*' \
+            -o '(' '(' -path "$LIBS/tlottie/*" -o -path "$LIBS/wallet-engine/*" -o -path "$LIBS/tinyasr/*" -o -path "$LIBS/tinylid/*" -o -path "$LIBS/tmath/*" -o -path "$LIBS/tmarkdown/*" ')' ! -path '*/.git/*' ! -path '*/target/*' ')' ')' -type f ')' -o -empty ')' -delete
           du -sh "$LIBS" "$(cygpath -u "$TBUILD")/ThirdParty" || true
 
       - name: Save ThirdParty
