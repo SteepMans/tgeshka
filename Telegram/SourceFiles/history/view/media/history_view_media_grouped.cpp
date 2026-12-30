@@ -152,12 +152,15 @@ QSize GroupedMedia::countOptimalSize() {
 			media->initDimensions();
 			accumulate_max(maxWidth, media->maxWidth());
 		}
+		const auto infoOnBottom = isBubbleBottom();
 		auto index = 0;
 		for (const auto &part : _parts) {
 			const auto last = (++index == _parts.size());
 			accumulate_max(
 				maxWidth,
-				part.content->widenGroupingMaxWidth(maxWidth, last));
+				part.content->widenGroupingMaxWidth(
+					maxWidth,
+					last && infoOnBottom));
 		}
 	}
 	auto index = 0;
@@ -195,7 +198,7 @@ QSize GroupedMedia::countOptimalSize() {
 			|| (views
 				&& (views->views.count >= 0 || views->replies.count > 0))
 			|| displayedEditBadge()) {
-			minHeight += st::msgDateFont->height - st::msgDateDelta.y();
+			minHeight += _parent->skipBlockHeight();
 		}
 	}
 
@@ -242,7 +245,7 @@ QSize GroupedMedia::countCurrentSize(int newWidth) {
 			|| (views
 				&& (views->views.count >= 0 || views->replies.count > 0))
 			|| displayedEditBadge()) {
-			newHeight += st::msgDateFont->height - st::msgDateDelta.y();
+			newHeight += _parent->skipBlockHeight();
 		}
 	}
 
@@ -281,6 +284,15 @@ Ui::BubbleRounding GroupedMedia::applyRoundingSides(
 QMargins GroupedMedia::groupedPadding() const {
 	if (_mode != Mode::Column) {
 		return QMargins();
+	} else if (_parent->bubbleless()) {
+		const auto &last = _parts.back();
+		return QMargins(
+			0,
+			-_parts.front().content->paddingForGrouping().top(),
+			0,
+			(last.item->emptyText()
+				? -last.content->paddingForGrouping().bottom()
+				: 0));
 	}
 	const auto normal = st::msgFileLayout.padding;
 	const auto grouped = st::msgFileLayoutGrouped.padding;
@@ -860,6 +872,12 @@ std::optional<PaidInformation> GroupedMedia::paidInformation() const {
 
 bool GroupedMedia::enforceBubbleWidth() const {
 	return _mode == Mode::Grid;
+}
+
+int GroupedMedia::bubbleWidthLimit() const {
+	return (_mode == Mode::Column && _parent->bubbleless())
+		? maxWidth()
+		: 0;
 }
 
 int GroupedMedia::contributedMaxMonospaceWidth() const {

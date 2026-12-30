@@ -7,13 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mtproto/connection_tcp.h"
 
+<<<<<<< HEAD
 #include "mtproto/details/mtproto_abstract_socket.h"
 #include "mtproto/details/mtproto_web_proxy_socket.h"
 #include "mtproto/details/mtproto_gateway_socket.h"
+=======
+>>>>>>> refs/upstream/v7.6.0
 #include "base/bytes.h"
 #include "base/openssl_help.h"
-#include "base/random.h"
 #include "base/qthelp_url.h"
+#include "base/random.h"
+#include "mtproto/details/mtproto_abstract_socket.h"
+#include "mtproto/details/mtproto_web_proxy_socket.h"
+#include "mtproto/web_proxy/web_proxy_transport.h"
 
 #include <QtCore/QtEndian>
 
@@ -257,6 +263,15 @@ TcpConnection::TcpConnection(
 , _checkNonce(base::RandomValue<MTPint128>()) {
 }
 
+TcpConnection::TcpConnection(
+	not_null<Instance*> instance,
+	QThread *thread,
+	const ProxyData &proxy,
+	std::unique_ptr<AbstractSocket> socket)
+: TcpConnection(instance, thread, proxy) {
+	_socket = std::move(socket);
+}
+
 ConnectionPointer TcpConnection::clone(const ProxyData &proxy) {
 	return ConnectionPointer::New<TcpConnection>(_instance, thread(), proxy);
 }
@@ -416,7 +431,9 @@ void TcpConnection::socketConnected() {
 
 	auto buffer = preparePQFake(_checkNonce);
 
-	CONNECTION_LOG_INFO("Sending fake req_pq.");
+	CONNECTION_LOG_INFO(_checkForKeyCreation
+		? "Sending fake req_pq_multi."
+		: "Sending fake req_pq.");
 
 	_pingTime = crl::now();
 	sendData(std::move(buffer));
@@ -535,6 +552,7 @@ void TcpConnection::connectToServer(
 		_port = port;
 		_protocol = Protocol::Create(secret);
 	}
+<<<<<<< HEAD
 	_socket = gateway
 		? std::make_unique<GatewaySocket>(thread(), _proxy)
 		: (_proxy.type == ProxyData::Type::Web)
@@ -543,6 +561,18 @@ void TcpConnection::connectToServer(
 			thread(),
 			secret,
 			ToNetworkProxy(_proxy));
+=======
+	if (!_socket) {
+		_socket = (_proxy.type == ProxyData::Type::Web)
+			? std::make_unique<WebProxySocket>(
+				thread(),
+				WebProxy::Transport::Instance())
+			: AbstractSocket::Create(
+				thread(),
+				secret,
+				ToNetworkProxy(_proxy));
+	}
+>>>>>>> refs/upstream/v7.6.0
 	_protocolDcId = protocolDcId;
 
 	const auto postfix = _socket->debugPostfix();
@@ -622,6 +652,9 @@ void TcpConnection::socketPacket(bytes::const_span bytes) {
 				_status = Status::Ready;
 				_connectedLifetime.destroy();
 				_pingTime = (crl::now() - _pingTime);
+				if (_checkForKeyCreation) {
+					_checkAnswer = res_pq;
+				}
 				connected();
 			} else {
 				CONNECTION_LOG_ERROR(

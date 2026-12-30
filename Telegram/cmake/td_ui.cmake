@@ -169,6 +169,8 @@ PRIVATE
     data/data_channel_earn.h
     data/data_credits.h
     data/data_credits_earn.h
+    data/data_document_shapes.cpp
+    data/data_document_shapes.h
     data/data_passkey_deserialize.cpp
     data/data_passkey_deserialize.h
     data/data_peer_colors.h
@@ -277,6 +279,8 @@ PRIVATE
     history/view/controls/voice_record/bubble_rhi.cpp
     history/view/controls/history_view_voice_record_button.cpp
     history/view/controls/history_view_voice_record_button.h
+    history/view/media/history_view_video_message_outline.cpp
+    history/view/media/history_view_video_message_outline.h
 
     info/info_flexible_scroll.cpp
     info/info_flexible_scroll.h
@@ -593,6 +597,8 @@ PRIVATE
     ui/controls/round_video_recorder_data.h
     ui/controls/round_video_recorder.cpp
     ui/controls/round_video_recorder.h
+    ui/controls/rhi_overlay.cpp
+    ui/controls/rhi_overlay.h
     ui/controls/send_as_button.cpp
     ui/controls/send_as_button.h
     ui/controls/send_button.cpp
