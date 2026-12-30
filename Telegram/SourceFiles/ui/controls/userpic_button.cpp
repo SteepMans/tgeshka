@@ -86,17 +86,18 @@ void CameraBox(
 		box->closeBox();
 		return;
 	}
+	const auto close = crl::guard(box, [=] { box->closeBox(); });
 	track->stateValue(
 	) | rpl::on_next([=](const VideoState &state) {
 		if (state == VideoState::Inactive) {
-			box->closeBox();
+			crl::on_main(close);
 		}
 	}, box->lifetime());
 
 	auto done = [=, done = std::move(doneCallback)]() mutable {
 		using namespace Editor;
 		auto callback = [=, done = std::move(done)](QImage &&image) {
-			box->closeBox();
+			close();
 			done(std::move(image));
 		};
 		const auto useForumShape = forceForumShape
@@ -316,16 +317,20 @@ void UserpicButton::choosePhotoLocally() {
 		}
 	}
 	const auto callback = [=](ChosenType type) {
-		return [=](QImage &&image) {
+		return crl::guard(this, [=](QImage &&image) {
+			++_photoGeneration;
 			_chosenImages.fire({ std::move(image), type });
-		};
+		});
 	};
 	const auto mediaCallback = [=](ChosenType type) {
-		return [=](Editor::ProfileMedia &&media) {
+		return crl::guard(this, [=](Editor::ProfileMedia &&media) {
+			if (!media.video) {
+				++_photoGeneration;
+			}
 			auto chosen = ChosenImage{ std::move(media.image), type };
 			chosen.video = std::move(media.video);
 			_chosenImages.fire(std::move(chosen));
-		};
+		});
 	};
 	const auto editorData = [=](ChosenType type) {
 		const auto user = _peer ? _peer->asUser() : nullptr;
@@ -371,6 +376,7 @@ void UserpicButton::choosePhotoLocally() {
 						this,
 						_window,
 						editorData(type),
+						&_photoGeneration,
 						mediaCallback(type));
 				} else {
 					PrepareProfilePhotoFromFile(
@@ -387,6 +393,7 @@ void UserpicButton::choosePhotoLocally() {
 			return;
 		}
 		const auto done = [=](UserpicBuilder::Result data) {
+			++_photoGeneration;
 			auto result = ChosenImage{ base::take(data.image), type };
 			result.markup.documentId = data.id;
 			result.markup.colors = base::take(data.colors);
@@ -398,7 +405,7 @@ void UserpicButton::choosePhotoLocally() {
 			_controller->session().api().peerPhoto().emojiListValue(user
 				? Api::PeerPhoto::EmojiListType::Profile
 				: Api::PeerPhoto::EmojiListType::Group),
-			done,
+			crl::guard(this, done),
 			useForumShape());
 	};
 	const auto addFromClipboard = [=](ChosenType type, tr::phrase<> text) {
@@ -874,6 +881,10 @@ bool UserpicButton::createStreamingObjects(not_null<PhotoData*> photo) {
 	_streamed = std::make_unique<Instance>(
 		photo->owner().streaming().sharedDocument(photo, origin),
 		nullptr);
+	if (!_streamed->valid()) {
+		clearStreaming();
+		return false;
+	}
 	_streamed->lockPlayer();
 	_streamed->player().updates(
 	) | rpl::on_next_error([=](Update &&update) {
@@ -883,10 +894,6 @@ bool UserpicButton::createStreamingObjects(not_null<PhotoData*> photo) {
 	}, _streamed->lifetime());
 	if (_streamed->ready()) {
 		streamingReady(base::duplicate(_streamed->info()));
-	}
-	if (!_streamed->valid()) {
-		clearStreaming();
-		return false;
 	}
 	return true;
 }
@@ -1193,15 +1200,15 @@ void UserpicButton::showSource(Source source) {
 }
 
 void UserpicButton::showUploadProgress() {
-	if (_uploadOverlay && _uploadOverlay->uploading()) {
-		return;
-	}
 	Expects(_peer != nullptr);
 
-	_uploadOverlay = std::make_unique<UploadProgressOverlay>(
-		this,
-		[=] { update(); });
-	_uploadOverlay->start();
+	if (_uploadOverlay && _uploadOverlay->uploading()) {
+		_uploadLifetime.destroy();
+	} else {
+		_uploadOverlay = std::make_unique<UploadProgressOverlay>(
+			[=] { update(); });
+		_uploadOverlay->start();
+	}
 
 	_peer->session().api().peerPhoto().subscribeToUpload(
 		_peer,
@@ -1210,15 +1217,18 @@ void UserpicButton::showUploadProgress() {
 			.progress = [=](float64 value) {
 				_uploadOverlay->setProgress(value);
 			},
-			.done = [=] {
+			.done = [=](bool sameUpload) {
+				_uploadLifetime.destroy();
 				_uploadOverlay->stop([=] {
-					_uploadLifetime.destroy();
 					_uploadOverlay = nullptr;
+					if (!sameUpload && _source == Source::Custom) {
+						showSource(Source::PeerPhoto);
+					}
 				});
 			},
 			.failed = [=] {
+				_uploadLifetime.destroy();
 				_uploadOverlay->fail([=] {
-					_uploadLifetime.destroy();
 					_uploadOverlay = nullptr;
 					showSource(Source::PeerPhoto);
 				});
